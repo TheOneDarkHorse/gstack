@@ -2,10 +2,12 @@ import { describe, test, expect } from 'bun:test';
 import { validateSkill, extractRemoteSlugPatterns, extractWeightsFromTable } from './helpers/skill-parser';
 import { ALL_COMMANDS, COMMAND_DESCRIPTIONS, READ_COMMANDS, WRITE_COMMANDS, META_COMMANDS } from '../browse/src/commands';
 import { SNAPSHOT_FLAGS } from '../browse/src/snapshot';
+import { resolveTestBash } from './helpers/test-bash';
 import * as fs from 'fs';
 import * as path from 'path';
 
 const ROOT = path.resolve(import.meta.dir, '..');
+const TEST_BASH = resolveTestBash();
 
 // Carved-skill aware (v2 plan T9 / Phase B): a carved skill is a skeleton SKILL.md
 // plus sections/*.md. Read the union so validations of content that moved into a
@@ -286,14 +288,14 @@ describe('Update check preamble', () => {
 
   test('update check bash block exits 0 when up to date', () => {
     // Simulate the exact preamble command from SKILL.md
-    const result = Bun.spawnSync(['bash', '-c',
+    const result = Bun.spawnSync([TEST_BASH, '-c',
       '_UPD=$(echo "" || true); [ -n "$_UPD" ] && echo "$_UPD" || true'
     ], { stdout: 'pipe', stderr: 'pipe' });
     expect(result.exitCode).toBe(0);
   });
 
   test('update check bash block exits 0 when upgrade available', () => {
-    const result = Bun.spawnSync(['bash', '-c',
+    const result = Bun.spawnSync([TEST_BASH, '-c',
       '_UPD=$(echo "UPGRADE_AVAILABLE 0.3.3 0.4.0" || true); [ -n "$_UPD" ] && echo "$_UPD" || true'
     ], { stdout: 'pipe', stderr: 'pipe' });
     expect(result.exitCode).toBe(0);

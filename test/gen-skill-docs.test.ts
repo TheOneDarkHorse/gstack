@@ -2421,6 +2421,7 @@ describe('setup script validation', () => {
     expect(setupContent).toContain('qa/templates');
     expect(setupContent).toContain('qa/references');
     expect(setupContent).toContain('dx-hall-of-fame.md');
+    expect(setupContent).toContain('_link_or_copy "$gstack_dir/VERSION" "$opencode_gstack/VERSION"');
   });
 
   test('create_agents_sidecar links runtime assets', () => {
@@ -2432,6 +2433,7 @@ describe('setup script validation', () => {
     expect(fnBody).toContain('browse');
     expect(fnBody).toContain('review');
     expect(fnBody).toContain('qa');
+    expect(fnBody).toContain('VERSION');
   });
 
   test('create_codex_runtime_root exposes only runtime assets', () => {
@@ -2439,6 +2441,7 @@ describe('setup script validation', () => {
     const fnEnd = setupContent.indexOf('}', setupContent.indexOf('done', setupContent.indexOf('review/', fnStart)));
     const fnBody = setupContent.slice(fnStart, fnEnd);
     expect(fnBody).toContain('gstack/SKILL.md');
+    expect(fnBody).toContain('gstack_dir/VERSION');
     expect(fnBody).toContain('browse/dist');
     expect(fnBody).toContain('browse/bin');
     expect(fnBody).toContain('gstack-upgrade/SKILL.md');
