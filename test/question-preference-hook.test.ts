@@ -27,6 +27,13 @@ import { spawnSync } from 'child_process';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const HOOK = path.join(ROOT, 'hosts', 'claude', 'hooks', 'question-preference-hook');
+const HOOK_TS = `${HOOK}.ts`;
+
+function spawnHook(input: string, env: Record<string, string>, cwd = ROOT) {
+  return process.platform === 'win32'
+    ? spawnSync(process.execPath, [HOOK_TS], { env, input, encoding: 'utf-8', cwd, windowsHide: true })
+    : spawnSync(HOOK, [], { env, input, encoding: 'utf-8', cwd });
+}
 
 let stateRoot: string;
 let cwdSlug: string;
@@ -84,12 +91,7 @@ function runHook(stdin: object, cwd?: string, extraEnv?: Record<string, string>)
   delete env.CONDUCTOR_PORT;
   env.GSTACK_QUESTION_LOG_NO_DERIVE = '1';
   if (extraEnv) Object.assign(env, extraEnv);
-  const res = spawnSync(HOOK, [], {
-    env,
-    input: JSON.stringify({ ...stdin, cwd: cwd || fixtureCwd }),
-    encoding: 'utf-8',
-    cwd: ROOT,
-  });
+  const res = spawnHook(JSON.stringify({ ...stdin, cwd: cwd || fixtureCwd }), env);
   let parsed: any = null;
   try { parsed = JSON.parse(res.stdout || '{}'); } catch {}
   return {
@@ -181,7 +183,7 @@ describe('passes through (no enforcement)', () => {
       if (v !== undefined) env[k] = v;
     }
     env.GSTACK_STATE_ROOT = stateRoot;
-    const res = spawnSync(HOOK, [], { env, input: '', encoding: 'utf-8' });
+    const res = spawnHook('', env);
     expect(res.status).toBe(0);
     expect(res.stdout).toBe('');
   });

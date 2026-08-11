@@ -10,8 +10,10 @@ export function resolveTestBash(env: NodeJS.ProcessEnv = process.env): string {
   }
 
   if (process.platform === 'win32') {
-    const standardGitBash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+    const standardGitBash = 'C:\\Program Files\\Git\\usr\\bin\\bash.exe';
     if (fs.existsSync(standardGitBash)) return standardGitBash;
+    const legacyGitBash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+    if (fs.existsSync(legacyGitBash)) return legacyGitBash;
 
     const pathValue = env.PATH ?? env.Path ?? '';
     for (const directory of pathValue.split(path.delimiter)) {

@@ -4,4 +4,9 @@
 # references this file directly.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Git Bash returns /c/... here, but Bun on Windows requires C:/... module
+# paths. Convert before exec so the real shell can run this hook synchronously.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) command -v cygpath >/dev/null 2>&1 && HERE="$(cygpath -m "$HERE")" ;;
+esac
 exec bun "$HERE/auq-error-fallback-hook.ts"

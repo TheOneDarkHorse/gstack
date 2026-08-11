@@ -44,7 +44,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { isConductor } from '../../../lib/is-conductor';
+import { appendHookQuestionLog } from '../../../lib/question-log';
+import { buildShellScriptCommand } from '../../../lib/resolve-bash';
 import { classifyQuestion } from '../../../scripts/one-way-doors';
 
 interface HookStdin {
@@ -64,6 +67,8 @@ interface HookStdin {
 
 const MARKER_RE = /<gstack-qid:([a-z0-9-]{1,64})>/i;
 const RECOMMENDED_LABEL_RE = /\(recommended\)\s*$/i;
+const HOOK_DIR = path.dirname(fileURLToPath(import.meta.url));
+const LOG_TIMEOUT_MS = process.platform === 'win32' ? 4_500 : 3_000;
 
 function stateRoot(): string {
   return (
@@ -240,8 +245,7 @@ function loadRegistry(): Record<string, RegistryEntry> {
   registryCache = {};
   try {
     // Hook lives at hosts/claude/hooks/; registry at scripts/question-registry.ts
-    const here = path.dirname(new URL(import.meta.url).pathname);
-    const repoRoot = path.resolve(here, '..', '..', '..');
+    const repoRoot = path.resolve(HOOK_DIR, '..', '..', '..');
     const regPath = path.join(repoRoot, 'scripts', 'question-registry.ts');
     if (!fs.existsSync(regPath)) return registryCache;
     const src = fs.readFileSync(regPath, 'utf-8');
@@ -334,8 +338,7 @@ function logAutoDecided(
   cwd: string | undefined,
 ): void {
   try {
-    const here = path.dirname(new URL(import.meta.url).pathname);
-    const repoRoot = path.resolve(here, '..', '..', '..');
+    const repoRoot = path.resolve(HOOK_DIR, '..', '..', '..');
     const bin = path.join(repoRoot, 'bin', 'gstack-question-log');
     const payload: Record<string, unknown> = {
       skill: 'unknown',
@@ -348,10 +351,19 @@ function logAutoDecided(
       session_id: sessionId?.slice(0, 64),
       tool_use_id: toolUseId?.slice(0, 128),
     };
-    spawnSync(bin, [JSON.stringify(payload)], {
+    if (process.platform === 'win32') {
+      appendHookQuestionLog(payload, cwd);
+      return;
+    }
+    const command = buildShellScriptCommand(bin, [JSON.stringify(payload)]);
+    if (!command) {
+      logHookError('gstack-question-log skipped: Bash not found');
+      return;
+    }
+    spawnSync(command.cmd, command.args, {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 3000,
+      timeout: LOG_TIMEOUT_MS,
       // cwd of the originating tool call so gstack-slug resolves to the
       // project the user is actually in, not the hook script's location.
       cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,

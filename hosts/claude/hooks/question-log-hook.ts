@@ -15,7 +15,7 @@
  *           "hooks": [
  *             { "type": "command",
  *               "command": "$CLAUDE_PROJECT_DIR/.claude/skills/gstack/hosts/claude/hooks/question-log-hook",
- *               "timeout": 5 }
+ *               "timeout": 10 }
  *           ]
  *         }
  *       ]
@@ -37,6 +37,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
+import { appendHookQuestionLog } from '../../../lib/question-log';
+import { buildShellScriptCommand } from '../../../lib/resolve-bash';
+
+const LOG_TIMEOUT_MS = process.platform === 'win32' ? 4_500 : 3_000;
 
 interface HookStdin {
   session_id?: string;
@@ -206,14 +211,23 @@ function detectSkill(cwd: string | undefined): string {
 
 function spawnLog(payload: Record<string, unknown>, cwd?: string): void {
   // Locate the bin relative to this script's directory.
-  const here = path.dirname(new URL(import.meta.url).pathname);
+  const here = path.dirname(fileURLToPath(import.meta.url));
   // hosts/claude/hooks/ -> ../../../bin/
   const repoRoot = path.resolve(here, '..', '..', '..');
   const bin = path.join(repoRoot, 'bin', 'gstack-question-log');
-  const res = spawnSync(bin, [JSON.stringify(payload)], {
+  if (process.platform === 'win32') {
+    appendHookQuestionLog(payload, cwd);
+    return;
+  }
+  const command = buildShellScriptCommand(bin, [JSON.stringify(payload)]);
+  if (!command) {
+    logHookError('gstack-question-log skipped: Bash not found');
+    return;
+  }
+  const res = spawnSync(command.cmd, command.args, {
     encoding: 'utf-8',
     stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 3000,
+    timeout: LOG_TIMEOUT_MS,
     // Run from the originating tool call's cwd so gstack-slug resolves to
     // the project the user is actually in, not the hook script's location.
     cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,

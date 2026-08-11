@@ -1383,6 +1383,18 @@ fi
 PLAN_TUNE_LOG_HOOK="$SOURCE_GSTACK_DIR/hosts/claude/hooks/question-log-hook"
 PLAN_TUNE_PREF_HOOK="$SOURCE_GSTACK_DIR/hosts/claude/hooks/question-preference-hook"
 AUQ_ERROR_FALLBACK_HOOK="$SOURCE_GSTACK_DIR/hosts/claude/hooks/auq-error-fallback-hook"
+PLAN_TUNE_LOG_COMMAND="$PLAN_TUNE_LOG_HOOK"
+PLAN_TUNE_PREF_COMMAND="$PLAN_TUNE_PREF_HOOK"
+AUQ_ERROR_FALLBACK_COMMAND="$AUQ_ERROR_FALLBACK_HOOK"
+# Git Bash's executable launcher can detach a shell-script child on Windows.
+# Run the TypeScript hooks directly through Bun so Claude waits for the hook.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    PLAN_TUNE_LOG_COMMAND="bun \"$PLAN_TUNE_LOG_HOOK.ts\""
+    PLAN_TUNE_PREF_COMMAND="bun \"$PLAN_TUNE_PREF_HOOK.ts\""
+    AUQ_ERROR_FALLBACK_COMMAND="bun \"$AUQ_ERROR_FALLBACK_HOOK.ts\""
+    ;;
+esac
 PLAN_TUNE_INSTALL_MARKER="$HOME/.gstack/.plan-tune-hooks-prompted"
 
 if [ "$NO_TEAM_MODE" -ne 1 ] \
@@ -1436,15 +1448,15 @@ if [ "$NO_TEAM_MODE" -ne 1 ] \
     "$SETTINGS_HOOK" add-event \
       --event PostToolUse \
       --matcher '(AskUserQuestion|mcp__.*__AskUserQuestion)' \
-      --command "$PLAN_TUNE_LOG_HOOK" \
+      --command "$PLAN_TUNE_LOG_COMMAND" \
       --source plan-tune-cathedral \
-      --timeout 5
+      --timeout 10
     "$SETTINGS_HOOK" add-event \
       --event PreToolUse \
       --matcher '(AskUserQuestion|mcp__.*__AskUserQuestion)' \
-      --command "$PLAN_TUNE_PREF_HOOK" \
+      --command "$PLAN_TUNE_PREF_COMMAND" \
       --source plan-tune-cathedral \
-      --timeout 5
+      --timeout 10
     # AskUserQuestion-failure prose-fallback reliability hook (OV3:B). Fires only when
     # an AskUserQuestion call returns an error/missing result; inert on success and
     # inert if the platform doesn't invoke PostToolUse on tool errors. MUST use its
@@ -1456,7 +1468,7 @@ if [ "$NO_TEAM_MODE" -ne 1 ] \
       "$SETTINGS_HOOK" add-event \
         --event PostToolUse \
         --matcher '(AskUserQuestion|mcp__.*__AskUserQuestion)' \
-        --command "$AUQ_ERROR_FALLBACK_HOOK" \
+        --command "$AUQ_ERROR_FALLBACK_COMMAND" \
         --source auq-error-fallback \
         --timeout 5
     fi
@@ -1507,9 +1519,9 @@ if [ "$NO_TEAM_MODE" -ne 1 ] \
     "$SETTINGS_HOOK" diff-event \
       --event PostToolUse \
       --matcher '(AskUserQuestion|mcp__.*__AskUserQuestion)' \
-      --command "$PLAN_TUNE_LOG_HOOK" \
+      --command "$PLAN_TUNE_LOG_COMMAND" \
       --source plan-tune-cathedral \
-      --timeout 5 2>/dev/null || true
+      --timeout 10 2>/dev/null || true
     log ""
     log "Backup: settings.json.bak.<ts> written before any mutation."
     log "Rollback: $SETTINGS_HOOK rollback"
@@ -1542,10 +1554,10 @@ if [ "$NO_TEAM_MODE" -ne 1 ] \
     log "  (or set GSTACK_PLAN_TUNE_HOOKS=yes, or run the commands below)"
     log "  $SETTINGS_HOOK add-event --event PostToolUse \\"
     log "    --matcher '(AskUserQuestion|mcp__.*__AskUserQuestion)' \\"
-    log "    --command $PLAN_TUNE_LOG_HOOK --source plan-tune-cathedral --timeout 5"
+    log "    --command $PLAN_TUNE_LOG_COMMAND --source plan-tune-cathedral --timeout 10"
     log "  $SETTINGS_HOOK add-event --event PreToolUse \\"
     log "    --matcher '(AskUserQuestion|mcp__.*__AskUserQuestion)' \\"
-    log "    --command $PLAN_TUNE_PREF_HOOK --source plan-tune-cathedral --timeout 5"
+    log "    --command $PLAN_TUNE_PREF_COMMAND --source plan-tune-cathedral --timeout 10"
   fi
 fi
 

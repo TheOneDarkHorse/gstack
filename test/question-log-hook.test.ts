@@ -14,7 +14,7 @@
  *   - Refuse-on-ambiguous: two (recommended) labels → recommended omitted
  */
 
-import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, beforeEach, afterEach, setDefaultTimeout } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -22,6 +22,15 @@ import { spawnSync } from 'child_process';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const HOOK = path.join(ROOT, 'hosts', 'claude', 'hooks', 'question-log-hook');
+const HOOK_TS = `${HOOK}.ts`;
+
+setDefaultTimeout(process.platform === 'win32' ? 15_000 : 5_000);
+
+function spawnHook(input: string, env: Record<string, string>) {
+  return process.platform === 'win32'
+    ? spawnSync(process.execPath, [HOOK_TS], { env, input, encoding: 'utf-8', cwd: ROOT, windowsHide: true })
+    : spawnSync(HOOK, [], { env, input, encoding: 'utf-8', cwd: ROOT });
+}
 
 let stateRoot: string;
 
@@ -43,12 +52,7 @@ function runHook(stdin: object): { stdout: string; stderr: string; status: numbe
   env.GSTACK_STATE_ROOT = stateRoot;
   delete env.GSTACK_HOME;
   env.GSTACK_QUESTION_LOG_NO_DERIVE = '1';
-  const res = spawnSync(HOOK, [], {
-    env,
-    input: JSON.stringify(stdin),
-    encoding: 'utf-8',
-    cwd: ROOT,
-  });
+  const res = spawnHook(JSON.stringify(stdin), env);
   return {
     stdout: res.stdout ?? '',
     stderr: res.stderr ?? '',
@@ -218,7 +222,7 @@ describe('PostToolUse hook (dedup on source + tool_use_id)', () => {
     runHook(payload);
     runHook(payload);
     expect(readLog().length).toBe(1);
-  });
+  }, 15_000);
 });
 
 // ----------------------------------------------------------------------
@@ -260,7 +264,7 @@ describe('PostToolUse hook (crash safety)', () => {
     }
     env.GSTACK_STATE_ROOT = stateRoot;
     env.GSTACK_QUESTION_LOG_NO_DERIVE = '1';
-    const res = spawnSync(HOOK, [], { env, input: '', encoding: 'utf-8' });
+    const res = spawnHook('', env);
     expect(res.status).toBe(0);
   });
 
@@ -271,11 +275,7 @@ describe('PostToolUse hook (crash safety)', () => {
     }
     env.GSTACK_STATE_ROOT = stateRoot;
     env.GSTACK_QUESTION_LOG_NO_DERIVE = '1';
-    const res = spawnSync(HOOK, [], {
-      env,
-      input: 'not json',
-      encoding: 'utf-8',
-    });
+    const res = spawnHook('not json', env);
     expect(res.status).toBe(0);
     // Error logged to hook-errors.log
     const errLog = path.join(stateRoot, 'hook-errors.log');
