@@ -6,6 +6,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+const HOST_ONLY_TEMPLATE_OUTPUTS = new Set(['claude/SKILL.md']);
+
+export function isHostOnlyTemplateOutput(output: string): boolean {
+  return HOST_ONLY_TEMPLATE_OUTPUTS.has(output);
+}
+
 const SKIP = new Set(['node_modules', '.git', 'dist']);
 
 function subdirs(root: string): string[] {

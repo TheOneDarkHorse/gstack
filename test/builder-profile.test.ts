@@ -3,10 +3,13 @@ import { execFileSync, ExecSyncOptionsWithStringEncoding } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { resolveTestBash } from './helpers/test-bash';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const BIN = path.join(ROOT, 'bin');
-setDefaultTimeout(process.platform === 'win32' ? 20000 : 5000);
+const PROFILE_EXEC_TIMEOUT_MS = process.platform === 'win32' ? 30000 : 5000;
+const PROFILE_TEST_BASH = process.platform === 'win32' ? resolveTestBash() : '';
+setDefaultTimeout(process.platform === 'win32' ? 35000 : 5000);
 
 let tmpDir: string;
 
@@ -15,10 +18,10 @@ function runProfile(): Record<string, string> {
     cwd: ROOT,
     env: { ...process.env, GSTACK_HOME: tmpDir },
     encoding: 'utf-8',
-    timeout: 15000,
+    timeout: PROFILE_EXEC_TIMEOUT_MS,
   };
   const stdout = process.platform === 'win32'
-    ? execFileSync(process.env.GSTACK_TEST_BASH || 'C:\\Program Files\\Git\\bin\\bash.exe', ['-lc', './bin/gstack-builder-profile'], execOpts).trim()
+    ? execFileSync(PROFILE_TEST_BASH!, ['-lc', './bin/gstack-builder-profile'], execOpts).trim()
     : execFileSync(path.join(BIN, 'gstack-builder-profile'), [], execOpts).trim();
   const result: Record<string, string> = {};
   for (const line of stdout.split('\n')) {

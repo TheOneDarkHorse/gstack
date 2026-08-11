@@ -1,12 +1,15 @@
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { resolveTestBash } from './helpers/test-bash';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const SETUP_SCRIPT = path.join(ROOT, 'setup');
 const SETUP_SRC = fs.readFileSync(SETUP_SCRIPT, 'utf-8');
+const TEST_BASH = process.platform === 'win32' ? resolveTestBash() : 'bash';
+setDefaultTimeout(process.platform === 'win32' ? 30000 : 5000);
 
 // Slice out the _link_or_copy helper body via awk-style anchors so the test is
 // resilient to line-number drift.
@@ -14,6 +17,16 @@ function extractHelper(): string {
   const start = SETUP_SRC.indexOf('_link_or_copy() {');
   const end = SETUP_SRC.indexOf('\n}\n', start);
   if (start < 0 || end < 0) throw new Error('Could not locate _link_or_copy() in setup');
+  return SETUP_SRC.slice(start, end + 2);
+}
+
+function extractWindowsHelpers(): string {
+  const start = SETUP_SRC.indexOf('_resolve_path() {');
+  const linkStart = SETUP_SRC.indexOf('_link_or_copy() {', start);
+  const end = SETUP_SRC.indexOf('\n}\n', linkStart);
+  if (start < 0 || linkStart < 0 || end < 0) {
+    throw new Error('Could not locate Windows path helpers in setup');
+  }
   return SETUP_SRC.slice(start, end + 2);
 }
 
@@ -124,5 +137,42 @@ describe.skipIf(process.platform === 'win32')('setup: _link_or_copy helper — b
     expect(r.ok).toBe(true);
     expect(r.targetExists).toBe(true);
     expect(r.targetIsSymlink).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform !== 'win32')('setup: same-path Windows guard', () => {
+  function runSamePath(targetPath: string): ReturnType<typeof spawnSync> {
+    const shellPath = targetPath.replaceAll('\\', '/');
+    const script = `IS_WINDOWS=1\n${extractWindowsHelpers()}\n_link_or_copy "${shellPath}" "${shellPath}"\n`;
+    return spawnSync(TEST_BASH, ['-c', script], { encoding: 'utf-8', timeout: 20000 });
+  }
+
+  test('preserves a directory when source and destination are identical', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-same-path-'));
+    const sentinel = path.join(tmp, 'sentinel.txt');
+    try {
+      fs.writeFileSync(sentinel, 'keep\n');
+      const result = runSamePath(tmp);
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(sentinel, 'utf-8')).toBe('keep\n');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('preserves a directory through a case-different Windows alias', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-case-alias-'));
+    const sentinel = path.join(tmp, 'sentinel.txt');
+    try {
+      fs.writeFileSync(sentinel, 'keep\n');
+      const sourcePath = tmp.replaceAll('\\', '/');
+      const aliasPath = sourcePath.toUpperCase();
+      const script = `IS_WINDOWS=1\n${extractWindowsHelpers()}\n_link_or_copy "${sourcePath}" "${aliasPath}"\n`;
+      const result = spawnSync(TEST_BASH, ['-c', script], { encoding: 'utf-8', timeout: 20000 });
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(sentinel, 'utf-8')).toBe('keep\n');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

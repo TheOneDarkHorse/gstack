@@ -9,7 +9,7 @@
  */
 
 import { validateSkill } from '../test/helpers/skill-parser';
-import { discoverTemplates, discoverSkillFiles } from './discover-skills';
+import { discoverTemplates, discoverSkillFiles, isHostOnlyTemplateOutput } from './discover-skills';
 import * as fs from 'fs';
 import * as path from 'path';
 import { execSync } from 'child_process';
@@ -64,7 +64,6 @@ for (const file of SKILL_FILES) {
 
 console.log('\n  Templates:');
 const TEMPLATES = discoverTemplates(ROOT);
-const HOST_ONLY_TEMPLATE_OUTPUTS = new Set(['claude/SKILL.md']);
 
 for (const { tmpl, output } of TEMPLATES) {
   const tmplPath = path.join(ROOT, tmpl);
@@ -73,7 +72,7 @@ for (const { tmpl, output } of TEMPLATES) {
     console.log(`  \u26a0\ufe0f  ${output.padEnd(30)} — no template`);
     continue;
   }
-  if (HOST_ONLY_TEMPLATE_OUTPUTS.has(output)) {
+  if (isHostOnlyTemplateOutput(output)) {
     console.log(`  -  ${tmpl.padEnd(30)} \u2192 host-generated skill`);
     continue;
   }
