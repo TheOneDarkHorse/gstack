@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 
 // v1.44 patient autoConnect — static-grep invariants for the polling loop.
 //
@@ -11,14 +12,7 @@ import * as path from 'path';
 // fix: poll forever with ascending status messages and only abort on
 // explicit unrecoverable signals (401 auth invalid).
 
-const CLIENT_JS = path.resolve(
-  new URL(import.meta.url).pathname,
-  '..',
-  '..',
-  '..',
-  'extension',
-  'sidepanel-terminal.js',
-);
+const CLIENT_JS = fileURLToPath(new URL('../../extension/sidepanel-terminal.js', import.meta.url));
 
 describe('sidepanel tryAutoConnect patience (v1.44+)', () => {
   test('1. no 15s give-up message', () => {

@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach, beforeAll, afterAll } from 'bun:tes
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import {
   buildFetchHandler,
   __resetShuttingDown,
@@ -123,6 +124,15 @@ function terminationCalls(
   return calls.filter(([, sig]) => sig !== 0);
 }
 
+function expectDeadAgentLivenessProbe(calls: Array<[number, NodeJS.Signals | number]>): void {
+  if (process.platform === 'win32') {
+    // Windows checks liveness with tasklist, which process.kill stubbing cannot observe.
+    return;
+  }
+  const probes = calls.filter(([pid, sig]) => pid === SENTINEL_DEAD_PID && sig === 0);
+  expect(probes.length).toBeGreaterThan(0);
+}
+
 describe('buildFetchHandler ownsTerminalAgent gate', () => {
   // shutdown() reads `path.dirname(config.stateFile)` from module-level config
   // (composition gap — see TODOS T9). So unlinks target the real state dir,
@@ -194,8 +204,7 @@ describe('buildFetchHandler ownsTerminalAgent gate', () => {
     expect(readIfExists(AGENT_RECORD_FILE)).toBeNull();
     // isProcessAlive sends signal 0; PID is the sentinel-dead PID, so the
     // probe returns false and no SIGTERM is sent.
-    const probes = calls.filter(([pid, sig]) => pid === SENTINEL_DEAD_PID && sig === 0);
-    expect(probes.length).toBeGreaterThan(0);
+    expectDeadAgentLivenessProbe(calls);
     expect(terminationCalls(calls).length).toBe(0);
   });
 
@@ -209,20 +218,13 @@ describe('buildFetchHandler ownsTerminalAgent gate', () => {
     expect(readIfExists(PORT_FILE)).toBeNull();
     expect(readIfExists(TOKEN_FILE)).toBeNull();
     expect(readIfExists(AGENT_RECORD_FILE)).toBeNull();
-    const probes = calls.filter(([pid, sig]) => pid === SENTINEL_DEAD_PID && sig === 0);
-    expect(probes.length).toBeGreaterThan(0);
+    expectDeadAgentLivenessProbe(calls);
   });
 
   test('4. CLI start() call site passes ownsTerminalAgent: true literally (static grep)', () => {
     // Resolves browse/src/server.ts relative to this test file so the test
     // works regardless of cwd. import.meta.url is the test file's URL.
-    const serverTsPath = path.resolve(
-      new URL(import.meta.url).pathname,
-      '..',
-      '..',
-      'src',
-      'server.ts',
-    );
+    const serverTsPath = fileURLToPath(new URL('../src/server.ts', import.meta.url));
     const source = fs.readFileSync(serverTsPath, 'utf-8');
     // Match the call site inside start()'s buildFetchHandler({...}) literal.
     // The pattern looks for the trailing comma and trailing context so the

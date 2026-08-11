@@ -2137,12 +2137,13 @@ describe('Parameterized host smoke tests', () => {
   // (the canonical `bun test` does not run one). The tracked-claude freshness test
   // (`generated files are fresh`) runs earlier and is unaffected.
   beforeAll(() => {
-    for (const h of getExternalHosts()) {
-      Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', h.name], {
-        cwd: ROOT, stdout: 'pipe', stderr: 'pipe',
-      });
+    const result = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'all'], {
+      cwd: ROOT, stdout: 'pipe', stderr: 'pipe',
+    });
+    if (result.exitCode !== 0) {
+      throw new Error(`host generation failed: ${result.stderr.toString()}`);
     }
-  });
+  }, 60_000);
 
   for (const hostConfig of getExternalHosts()) {
     describe(`${hostConfig.displayName} (--host ${hostConfig.name})`, () => {
@@ -2230,12 +2231,13 @@ describe('--host all', () => {
   // Same determinism guard as the parameterized block: make external hosts fresh on
   // disk so `--host all --dry-run` reports FRESH regardless of prior state.
   beforeAll(() => {
-    for (const h of getExternalHosts()) {
-      Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', h.name], {
-        cwd: ROOT, stdout: 'pipe', stderr: 'pipe',
-      });
+    const result = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'all'], {
+      cwd: ROOT, stdout: 'pipe', stderr: 'pipe',
+    });
+    if (result.exitCode !== 0) {
+      throw new Error(`host generation failed: ${result.stderr.toString()}`);
     }
-  });
+  }, 60_000);
 
   test('--host all generates for all registered hosts', () => {
     const result = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'all', '--dry-run'], {
@@ -2248,7 +2250,7 @@ describe('--host all', () => {
     for (const hostConfig of getExternalHosts()) {
       expect(output).toContain(`FRESH: ${hostConfig.hostSubdir}/skills/`);
     }
-  });
+  }, 30_000);
 });
 
 // ─── Setup script validation ─────────────────────────────────
@@ -3087,7 +3089,7 @@ describe('plan-mode-info resolver (handshake-replacement)', () => {
           'run `bun run gen:skill-docs --host all` to populate',
       );
     }
-  });
+  }, 30_000);
 
   test.each(REVIEW_SKILLS)(
     '%s/SKILL.md contains the new plan-mode-info section near the top',

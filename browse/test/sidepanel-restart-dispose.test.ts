@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import * as fs from 'fs';
-import * as path from 'path';
+import { fileURLToPath } from 'url';
 
 // v1.44 Commit 2C — client-side restart + dispose wiring.
 //
@@ -15,12 +15,8 @@ import * as path from 'path';
 // sidepanel.js sendBeacon /pty-dispose so browser quit / panel close
 // doesn't leak a 60s-zombie claude.
 
-const TERMINAL_JS = path.resolve(
-  new URL(import.meta.url).pathname, '..', '..', '..', 'extension', 'sidepanel-terminal.js',
-);
-const SIDEPANEL_JS = path.resolve(
-  new URL(import.meta.url).pathname, '..', '..', '..', 'extension', 'sidepanel.js',
-);
+const TERMINAL_JS = fileURLToPath(new URL('../../extension/sidepanel-terminal.js', import.meta.url));
+const SIDEPANEL_JS = fileURLToPath(new URL('../../extension/sidepanel.js', import.meta.url));
 
 describe('sidepanel-terminal: forceRestart via /pty-restart (v1.44+)', () => {
   test('1. mintSession callers read the 4-tuple (sessionId + attachToken)', () => {

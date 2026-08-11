@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 
 // v1.44 Commit 3 — client-side re-attach loop.
 //
@@ -12,9 +13,7 @@ import * as path from 'path';
 // the load-bearing protocol invariants; live re-attach exercises belong
 // in the e2e tier.
 
-const TERMINAL_JS = path.resolve(
-  new URL(import.meta.url).pathname, '..', '..', '..', 'extension', 'sidepanel-terminal.js',
-);
+const TERMINAL_JS = fileURLToPath(new URL('../../extension/sidepanel-terminal.js', import.meta.url));
 
 describe('sidepanel re-attach loop (v1.44+ Commit 3)', () => {
   test('1. STATE.RECONNECTING exists for the in-flight re-attach window', () => {
