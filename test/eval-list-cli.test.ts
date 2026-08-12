@@ -1,10 +1,12 @@
-import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, beforeEach, afterEach, setDefaultTimeout } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { spawnSync } from 'child_process';
 
 const ROOT = path.resolve(import.meta.dir, '..');
+
+setDefaultTimeout(process.platform === 'win32' ? 30_000 : 10_000);
 
 let tmpHome: string;
 
@@ -57,11 +59,12 @@ function runEvalList(...args: string[]): { stdout: string; stderr: string; statu
   // project-scoped dir instead of the legacy ~/.gstack-dev/evals this test
   // seeds. A neutral cwd makes both slug probes fail deterministically, so
   // the CLI always uses the seeded legacy dir — same behavior as CI.
-  const result = spawnSync('bun', ['run', path.join(ROOT, 'scripts', 'eval-list.ts'), ...args], {
+  const result = spawnSync(process.execPath, ['run', path.join(ROOT, 'scripts', 'eval-list.ts'), ...args], {
     cwd: tmpHome,
     env: {
       ...process.env,
       HOME: tmpHome,
+      ...(process.platform === 'win32' ? { USERPROFILE: tmpHome } : {}),
       GSTACK_HOME: path.join(tmpHome, '.gstack'),
     },
     encoding: 'utf-8',

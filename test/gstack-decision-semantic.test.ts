@@ -68,14 +68,44 @@ describe("end-to-end with a fake gbrain shim", () => {
   let binDir: string;
   let homeDir: string;
 
-  function writeShim(body: string): void {
-    const p = path.join(binDir, "gbrain");
-    fs.writeFileSync(p, body, { mode: 0o755 });
-    fs.chmodSync(p, 0o755);
+  function writeShim(options: {
+    sources: unknown;
+    searchOutput?: string;
+    requiredSource?: string;
+    searchExit?: number;
+  }): void {
+    const scriptPath = path.join(binDir, "gbrain-shim.js");
+    const windowsBunPath = process.execPath.replace(/%/g, "%%").replace(/"/g, '""');
+    const posixBunPath = process.execPath.replace(/'/g, `'\\''`);
+    fs.writeFileSync(scriptPath, `
+const args = process.argv.slice(2);
+if (args[0] === "sources") {
+  console.log(${JSON.stringify(JSON.stringify(options.sources))});
+  process.exit(0);
+}
+if (args[0] === "search") {
+  const requiredSource = ${JSON.stringify(options.requiredSource ?? null)};
+  if (requiredSource && !args.includes(requiredSource)) {
+    console.log("[0.91] WRONG-SOURCE -- unscoped fallback");
+  } else if (${JSON.stringify(options.searchOutput ?? null)} !== null) {
+    console.log(${JSON.stringify(options.searchOutput ?? "")});
+  }
+  process.exit(${options.searchExit ?? 0});
+}
+process.exit(1);
+`);
+
+    if (process.platform === "win32") {
+      fs.writeFileSync(path.join(binDir, "gbrain.cmd"), `@echo off\r\n"${windowsBunPath}" "%~dp0gbrain-shim.js" %*\r\n`);
+    } else {
+      const shimPath = path.join(binDir, "gbrain");
+      fs.writeFileSync(shimPath, `#!/usr/bin/env sh\nexec '${posixBunPath}' "$(dirname "$0")/gbrain-shim.js" "$@"\n`, { mode: 0o755 });
+      fs.chmodSync(shimPath, 0o755);
+    }
   }
   function env(): NodeJS.ProcessEnv {
-    // Keep the real PATH so /usr/bin/env + bash resolve; prepend the shim dir.
-    return { PATH: `${binDir}:${process.env.PATH}`, HOME: homeDir };
+    // Keep the real PATH so the shim runtime resolves; prepend the shim dir.
+    return { PATH: `${binDir}${path.delimiter}${process.env.PATH}`, HOME: homeDir };
   }
 
   beforeEach(() => {
@@ -88,24 +118,14 @@ describe("end-to-end with a fake gbrain shim", () => {
   });
 
   test("resolves the worktree-backed source and scopes search to it", () => {
-    writeShim(
-      `#!/usr/bin/env bash
-if [ "$1" = "sources" ]; then
-  echo '{"sources":[{"id":"code","local_path":"/repo","page_count":100},{"id":"default","local_path":"/u/.gstack-brain-worktree","page_count":3}]}'
-  exit 0
-fi
-if [ "$1" = "search" ]; then
-  if printf '%s ' "$@" | grep -q -- "--source default"; then
-    echo "[0.91] decisions/foo -- We chose PGLite for the local engine"
-  else
-    echo "[0.91] WRONG-SOURCE -- unscoped fallback"
-  fi
-  echo "[0.05] noise/baz -- below threshold"
-  exit 0
-fi
-exit 1
-`,
-    );
+    writeShim({
+      sources: { sources: [
+        { id: "code", local_path: "/repo", page_count: 100 },
+        { id: "default", local_path: "/u/.gstack-brain-worktree", page_count: 3 },
+      ] },
+      requiredSource: "default",
+      searchOutput: "[0.91] decisions/foo -- We chose PGLite for the local engine\n[0.05] noise/baz -- below threshold",
+    });
     expect(resolveMemorySourceId(env())).toBe("default");
     const hits = semanticRecall("pglite", env());
     expect(hits).not.toBeNull();
@@ -114,25 +134,20 @@ exit 1
   });
 
   test("degrades to null when no curated-memory source (no unscoped fallback)", () => {
-    writeShim(
-      `#!/usr/bin/env bash
-if [ "$1" = "sources" ]; then echo '{"sources":[{"id":"code","local_path":"/repo"}]}'; exit 0; fi
-if [ "$1" = "search" ]; then echo "[0.50] code/x -- unscoped hit"; exit 0; fi
-exit 1
-`,
-    );
+    writeShim({
+      sources: { sources: [{ id: "code", local_path: "/repo" }] },
+      searchOutput: "[0.50] code/x -- unscoped hit",
+    });
     expect(resolveMemorySourceId(env())).toBeNull();
     // no worktree-backed source → null, NOT an unscoped search that would pull code/doc hits
     expect(semanticRecall("anything", env())).toBeNull();
   });
 
   test("degrades to null when gbrain search exits non-zero", () => {
-    writeShim(
-      `#!/usr/bin/env bash
-if [ "$1" = "sources" ]; then echo '{"sources":[{"id":"default","local_path":"/u/.gstack-brain-worktree"}]}'; exit 0; fi
-exit 1
-`,
-    );
+    writeShim({
+      sources: { sources: [{ id: "default", local_path: "/u/.gstack-brain-worktree" }] },
+      searchExit: 1,
+    });
     expect(semanticRecall("pglite", env())).toBeNull();
   });
 });

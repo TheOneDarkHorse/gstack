@@ -76,6 +76,16 @@ describe('isOurXvfb (PID validation)', () => {
 });
 
 describe('readPidStartTime', () => {
+  test('returns empty string when ps cannot be spawned', () => {
+    const originalSpawnSync = Bun.spawnSync;
+    try {
+      Bun.spawnSync = (() => { throw new Error('ps unavailable'); }) as typeof Bun.spawnSync;
+      expect(readPidStartTime(process.pid)).toBe('');
+    } finally {
+      Bun.spawnSync = originalSpawnSync;
+    }
+  });
+
   test('returns non-empty for current process', () => {
     if (process.platform === 'win32') return; // ps not available
     const t = readPidStartTime(process.pid);

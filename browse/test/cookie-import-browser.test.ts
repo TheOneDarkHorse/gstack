@@ -33,8 +33,10 @@ const CHROMIUM_EPOCH_OFFSET = 11644473600000000n;
 
 // Fixture DB path
 const FIXTURE_DIR = path.join(import.meta.dir, 'fixtures');
-const FIXTURE_DB = path.join(FIXTURE_DIR, 'test-cookies.db');
-const LINUX_FIXTURE_DB = path.join(FIXTURE_DIR, 'test-cookies-linux.db');
+const REPO_ROOT = path.resolve(import.meta.dir, '..', '..');
+const GENERATED_FIXTURE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-cookie-fixtures-'));
+const FIXTURE_DB = path.join(GENERATED_FIXTURE_DIR, 'test-cookies.db');
+const LINUX_FIXTURE_DB = path.join(GENERATED_FIXTURE_DIR, 'test-cookies-linux.db');
 
 // ─── Encryption Helper ──────────────────────────────────────────
 
@@ -67,9 +69,6 @@ function chromiumEpoch(unixSeconds: number): bigint {
 // ─── Create Fixture Database ────────────────────────────────────
 
 function createFixtureDb(dbPath: string): Database {
-  fs.mkdirSync(FIXTURE_DIR, { recursive: true });
-  if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
-
   const db = new Database(dbPath);
   db.run(`CREATE TABLE cookies (
     host_key TEXT NOT NULL,
@@ -120,6 +119,7 @@ function createMacFixtureDb() {
   insert.run('.mixed.com', 'good', '', encryptCookieValue('mixed-good'), '/', futureExpiry, 0, 0, 1, 1);
   insert.run('.mixed.com', 'bad', '', Buffer.from('v10' + 'garbage-data-here!!!'), '/', futureExpiry, 0, 0, 1, 1);
 
+  insert.finalize();
   db.close();
 }
 
@@ -135,6 +135,7 @@ function createLinuxFixtureDb() {
   insert.run('.linux-v11.com', 'auth', '', encryptCookieValue('linux-v11-value', { key: LINUX_V11_KEY, prefix: 'v11' }), '/', futureExpiry, 1, 1, 1, 1);
   insert.run('.linux-plain.com', 'plain', 'plain-linux', Buffer.alloc(0), '/', futureExpiry, 0, 0, 1, 1);
 
+  insert.finalize();
   db.close();
 }
 
@@ -207,9 +208,12 @@ afterAll(() => {
   // @ts-ignore - monkey-patching for test
   Bun.spawn = originalSpawn;
   // Clean up fixture DB
-  try { fs.unlinkSync(FIXTURE_DB); } catch {}
-  try { fs.unlinkSync(LINUX_FIXTURE_DB); } catch {}
-  try { fs.rmdirSync(FIXTURE_DIR); } catch {}
+  fs.rmSync(GENERATED_FIXTURE_DIR, {
+    recursive: true,
+    force: true,
+    maxRetries: process.platform === 'win32' ? 5 : 0,
+    retryDelay: 50,
+  });
 });
 
 // ─── Helper: Override DB path for tests ─────────────────────────
@@ -293,6 +297,14 @@ describe('Cookie Import Browser', () => {
   });
 
   describe('Fixture DB Structure', () => {
+    test('generated fixture databases live outside the repository fixtures directory', () => {
+      for (const dbPath of [FIXTURE_DB, LINUX_FIXTURE_DB]) {
+        const relative = path.relative(REPO_ROOT, dbPath);
+        expect(relative === '..' || relative.startsWith(`..${path.sep}`)).toBe(true);
+        expect(path.isAbsolute(relative)).toBe(false);
+      }
+    });
+
     test('fixture DB has correct domain counts', () => {
       const db = new Database(FIXTURE_DB, { readonly: true });
       const rows = db.query(

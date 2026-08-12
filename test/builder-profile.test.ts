@@ -9,6 +9,7 @@ const ROOT = path.resolve(import.meta.dir, '..');
 const BIN = path.join(ROOT, 'bin');
 const PROFILE_EXEC_TIMEOUT_MS = process.platform === 'win32' ? 30000 : 5000;
 const PROFILE_TEST_BASH = process.platform === 'win32' ? resolveTestBash() : '';
+const WINDOWS_PROFILE_COMMAND = 'BUN_PATH="$(cygpath -u "$GSTACK_TEST_BUN")"; PATH="/usr/bin:$(dirname "$BUN_PATH"):$PATH"; export PATH; ./bin/gstack-builder-profile';
 setDefaultTimeout(process.platform === 'win32' ? 35000 : 5000);
 
 let tmpDir: string;
@@ -16,12 +17,16 @@ let tmpDir: string;
 function runProfile(): Record<string, string> {
   const execOpts: ExecSyncOptionsWithStringEncoding = {
     cwd: ROOT,
-    env: { ...process.env, GSTACK_HOME: tmpDir },
+    env: {
+      ...process.env,
+      GSTACK_HOME: tmpDir,
+      GSTACK_TEST_BUN: process.execPath,
+    },
     encoding: 'utf-8',
     timeout: PROFILE_EXEC_TIMEOUT_MS,
   };
   const stdout = process.platform === 'win32'
-    ? execFileSync(PROFILE_TEST_BASH!, ['-lc', './bin/gstack-builder-profile'], execOpts).trim()
+    ? execFileSync(PROFILE_TEST_BASH!, ['--noprofile', '--norc', '-c', WINDOWS_PROFILE_COMMAND], execOpts).trim()
     : execFileSync(path.join(BIN, 'gstack-builder-profile'), [], execOpts).trim();
   const result: Record<string, string> = {};
   for (const line of stdout.split('\n')) {

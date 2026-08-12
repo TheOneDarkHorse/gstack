@@ -54,6 +54,8 @@ const WINDOWS_FRAGILE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   // Hardcoded POSIX shells / commands.
   { pattern: /['"`]\/bin\/(?:ba)?sh/, reason: 'hardcoded /bin/sh or /bin/bash' },
   { pattern: /spawnSync\(['"]sh['"],|spawn\(['"]sh['"],|exec\(['"]sh /, reason: 'spawn("sh", ...)' },
+  { pattern: /spawnSync\(\s*['"]bash['"]|cmd:\s*\[\s*['"]bash['"]/, reason: 'spawns bash directly (not Windows-portable)' },
+  { pattern: /spawnSync\(\s*['"]ln['"]/, reason: 'spawns POSIX ln directly' },
   { pattern: /['"]bash -c['"]|['"]sh -c['"]/, reason: 'bash -c / sh -c' },
   { pattern: /['"`]\/tmp\//, reason: 'raw /tmp/ path (use os.tmpdir())' },
   { pattern: /['"]chmod\b/, reason: 'chmod shell command' },
@@ -223,6 +225,100 @@ export function buildShardArgs(files: string[]): string[] {
   return ['test', ...files, '--max-concurrency=1', `--timeout=${FREE_TEST_TIMEOUT_MS}`];
 }
 
+export type ShardProcessResult = {
+  status: number | null;
+  signal: NodeJS.Signals | string | null;
+  error?: Error;
+};
+
+export type ShardResultClassification = {
+  kind: 'success' | 'test-failure' | 'native-crash' | 'signal' | 'spawn-error' | 'abnormal-termination';
+  status: number | null;
+  unsignedStatus?: number;
+  signal?: string;
+  error?: string;
+  exitCode: number;
+};
+
+export function classifyShardResult(result: ShardProcessResult): ShardResultClassification {
+  if (result.error) {
+    return { kind: 'spawn-error', status: result.status, error: result.error.message, exitCode: 1 };
+  }
+  if (result.signal) {
+    return { kind: 'signal', status: result.status, signal: result.signal, exitCode: 1 };
+  }
+  if (result.status === null) {
+    return { kind: 'abnormal-termination', status: null, exitCode: 1 };
+  }
+  if (result.status === 0) {
+    return { kind: 'success', status: 0, unsignedStatus: 0, exitCode: 0 };
+  }
+
+  const unsignedStatus = result.status >>> 0;
+  if ((unsignedStatus & 0x80000000) !== 0) {
+    return {
+      kind: 'native-crash',
+      status: result.status,
+      unsignedStatus,
+      exitCode: 1,
+    };
+  }
+
+  return {
+    kind: 'test-failure',
+    status: result.status,
+    unsignedStatus,
+    exitCode: result.status > 0 && result.status <= 255 ? result.status : 1,
+  };
+}
+
+export type ShardFailureContext = {
+  files: string[];
+  shardNumber: number;
+  totalShards: number;
+  windowsOnly: boolean;
+  executable: string;
+  bunVersion: string;
+  result: ShardProcessResult;
+  classification?: ShardResultClassification;
+};
+
+export function formatShardFailure(context: ShardFailureContext): string[] {
+  const classification = context.classification ?? classifyShardResult(context.result);
+  if (classification.kind === 'success') {
+    throw new Error('Cannot format a successful shard result as a failure');
+  }
+  const kindLabels: Record<ShardResultClassification['kind'], string> = {
+    'success': 'success',
+    'test-failure': 'test process failure',
+    'native-crash': 'native runtime crash',
+    'signal': 'signal termination',
+    'spawn-error': 'spawn error',
+    'abnormal-termination': 'abnormal termination',
+  };
+  const windowsFlag = context.windowsOnly ? ' --windows-only' : '';
+  const rerun = `bun run scripts/test-free-shards.ts${windowsFlag} --shards ${context.totalShards} --shard ${context.shardNumber}`;
+  const lines = [
+    `[test:free] shard ${context.shardNumber}/${context.totalShards} failed: ${kindLabels[classification.kind]}`,
+    `Bun ${context.bunVersion} (${context.executable})`,
+  ];
+  if (classification.status !== null) lines.push(`status: ${classification.status}`);
+  if (classification.unsignedStatus !== undefined) {
+    lines.push(`unsigned status: 0x${classification.unsignedStatus.toString(16).padStart(8, '0')}`);
+  }
+  if (classification.signal) lines.push(`signal: ${classification.signal}`);
+  if (classification.error) lines.push(`spawn error: ${classification.error}`);
+  lines.push('files:', ...context.files.map(file => `  - ${file}`), `rerun: ${rerun}`);
+  return lines;
+}
+
+export function formatSelectedShardManifest(files: string[], shardNumber: number, totalShards: number): string[] {
+  return [
+    `Shard ${shardNumber}/${totalShards}: ${files.length} files`,
+    ...files.map(file => `  ${file}`),
+  ];
+}
+
 type CliOptions = {
   dryRun: boolean;
   listOnly: boolean;
@@ -271,7 +367,7 @@ function formatShardSummary(shards: string[][]): string[] {
   });
 }
 
-function runShard(files: string[], shardNumber: number, totalShards: number): number {
+function runShard(files: string[], shardNumber: number, totalShards: number, windowsOnly: boolean): number {
   const header = `[test:free] shard ${shardNumber}/${totalShards} (${files.length} files)`;
   console.log(header);
   const result = spawnSync(process.execPath, buildShardArgs(files), {
@@ -279,10 +375,22 @@ function runShard(files: string[], shardNumber: number, totalShards: number): nu
     stdio: 'inherit',
     env: process.env,
   });
-  if (result.status !== 0) {
-    console.error(`${header} failed with exit code ${result.status ?? 1}`);
+  const classification = classifyShardResult(result);
+  if (classification.kind !== 'success') {
+    for (const line of formatShardFailure({
+      files,
+      shardNumber,
+      totalShards,
+      windowsOnly,
+      executable: process.execPath,
+      bunVersion: Bun.version,
+      result,
+      classification,
+    })) {
+      console.error(line);
+    }
   }
-  return result.status ?? 1;
+  return classification.exitCode;
 }
 
 function main(): number {
@@ -313,21 +421,27 @@ function main(): number {
   }
 
   const shards = assignFilesToShards(files, options.shardCount);
+  if (options.shardIndex !== null) {
+    if (!Number.isInteger(options.shardIndex) || options.shardIndex < 1 || options.shardIndex > shards.length) {
+      throw new Error(`--shard must be between 1 and ${shards.length}. Received: ${options.shardIndex}`);
+    }
+    const selectedFiles = shards[options.shardIndex - 1];
+    if (options.dryRun) {
+      console.log(`\nWould run selected shard.`);
+      for (const line of formatSelectedShardManifest(selectedFiles, options.shardIndex, shards.length)) console.log(line);
+      return 0;
+    }
+    return runShard(selectedFiles, options.shardIndex, shards.length, options.windowsOnly);
+  }
+
   if (options.dryRun) {
     console.log(`\nWould run ${files.length} files across ${shards.length} shards.`);
     for (const line of formatShardSummary(shards)) console.log(line);
     return 0;
   }
 
-  if (options.shardIndex !== null) {
-    if (!Number.isInteger(options.shardIndex) || options.shardIndex < 1 || options.shardIndex > shards.length) {
-      throw new Error(`--shard must be between 1 and ${shards.length}. Received: ${options.shardIndex}`);
-    }
-    return runShard(shards[options.shardIndex - 1], options.shardIndex, shards.length);
-  }
-
   for (let index = 0; index < shards.length; index += 1) {
-    const exitCode = runShard(shards[index], index + 1, shards.length);
+    const exitCode = runShard(shards[index], index + 1, shards.length, options.windowsOnly);
     if (exitCode !== 0) return exitCode;
   }
 

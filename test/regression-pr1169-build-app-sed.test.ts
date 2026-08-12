@@ -24,7 +24,7 @@ const ROOT = path.resolve(import.meta.dir, "..");
 const SCRIPT = path.join(ROOT, "scripts/build-app.sh");
 
 describe("PR #1169 bug #2: build-app.sh sed escape for $APP_NAME", () => {
-  test("escape sequence produces sed-safe output for `&`, `/`, `\\` in APP_NAME", () => {
+  test.skipIf(process.platform === "win32")("escape sequence produces sed-safe output for `&`, `/`, `\\` in APP_NAME", () => {
     // Mirror the script's escape sequence and run it in isolation against a
     // hostile name. The escape sequence at line ~98 is:
     //   APP_NAME_SED_ESCAPED=$(printf '%s' "$APP_NAME" | sed 's/[&/\]/\\&/g')
@@ -115,7 +115,7 @@ describe("PR #1169 bug #3: build-app.sh DMG_TMP mktemp failure guard", () => {
     expect(cpIdx).toBeGreaterThan(validationIdx);
   });
 
-  test("runtime: escape function refuses to leave DMG_TMP empty (fake-mktemp PATH stub)", () => {
+  test.skipIf(process.platform === "win32")("runtime: escape function refuses to leave DMG_TMP empty (fake-mktemp PATH stub)", () => {
     // Codex strongly preferred runtime testing here. The full build-app.sh
     // depends on xcrun/hdiutil/PlistBuddy — too heavy for CI. Instead, we
     // extract just the failure-guard shape and run it with a fake mktemp

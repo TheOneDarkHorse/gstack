@@ -234,13 +234,19 @@ export interface SpawnSkillResult {
   truncated: boolean;
 }
 
+export function resolveBunExecutable(which: (name: string) => string | null = Bun.which): string {
+  const executable = which('bun');
+  if (!executable) throw new Error('Cannot run browser skill: bun executable not found on PATH');
+  return executable;
+}
+
 /**
  * Spawn a skill script as a child process.
  *
  * 1. Mint a scoped token (read+write only; expires at timeout + 30s slack).
  * 2. Build the env: trusted=true → process.env; trusted=false → scrubbed.
  *    GSTACK_PORT and GSTACK_SKILL_TOKEN are always set.
- * 3. Spawn `bun run script.ts -- <args>` with cwd=skill.dir.
+ * 3. Spawn the current Bun runtime with cwd=skill.dir.
  * 4. Capture stdout (capped at 1MB) and stderr; enforce timeout.
  * 5. On exit/timeout, revoke the token. Always.
  */
@@ -263,7 +269,7 @@ export async function spawnSkill(opts: SpawnSkillOptions): Promise<SpawnSkillRes
       throw new Error(`Skill "${opts.skill.name}" missing script.ts at ${scriptPath}`);
     }
 
-    const proc = Bun.spawn(['bun', 'run', scriptPath, '--', ...opts.skillArgs], {
+    const proc = Bun.spawn([resolveBunExecutable(), 'run', scriptPath, '--', ...opts.skillArgs], {
       cwd: opts.skill.dir,
       env,
       stdout: 'pipe',

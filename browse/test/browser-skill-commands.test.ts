@@ -19,6 +19,7 @@ import {
   spawnSkill,
   buildSpawnEnv,
   parseSkillRunArgs,
+  resolveBunExecutable,
 } from '../src/browser-skill-commands';
 import { readBrowserSkill, type TierPaths } from '../src/browser-skills';
 
@@ -54,6 +55,11 @@ function makeSkillDir(tierRoot: string, name: string, frontmatter: string, scrip
   }
   return dir;
 }
+
+it('resolveBunExecutable uses PATH resolution instead of the current executable', () => {
+  expect(resolveBunExecutable((name) => name === 'bun' ? 'C:\\Tools\\bun.exe' : null)).toBe('C:\\Tools\\bun.exe');
+  expect(() => resolveBunExecutable(() => null)).toThrow('bun executable not found on PATH');
+});
 
 describe('parseSkillRunArgs', () => {
   it('extracts --timeout=N', () => {

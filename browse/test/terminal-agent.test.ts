@@ -151,10 +151,16 @@ describe('Source-level guard: terminal-agent', () => {
       AGENT_SRC.indexOf("websocket: {"),
     );
     expect(upgradeBlock).not.toContain('spawnClaude(');
-    // Spawn must be invoked from the message handler (lazy on first byte).
+    // The message handler must invoke the idempotent lazy-spawn helper, which
+    // owns the direct spawnClaude call shared by both message triggers.
     const messageHandler = AGENT_SRC.slice(AGENT_SRC.indexOf('message(ws, raw)'));
-    expect(messageHandler).toContain('spawnClaude(');
+    expect(messageHandler).toContain('maybeSpawnPty(ws, session)');
     expect(messageHandler).toContain('!session.spawned');
+    const spawnHelper = AGENT_SRC.slice(
+      AGENT_SRC.indexOf('function maybeSpawnPty'),
+      AGENT_SRC.indexOf('function buildServer'),
+    );
+    expect(spawnHelper).toContain('spawnClaude(');
   });
 
   test('process.on uncaughtException + unhandledRejection handlers exist', () => {

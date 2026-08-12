@@ -19,7 +19,7 @@
  *   - auto-decided marker written to ~/.gstack/sessions/<id>/.auto-decided-<tool_use_id>
  */
 
-import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, beforeEach, afterEach, setDefaultTimeout } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -28,6 +28,7 @@ import { spawnSync } from 'child_process';
 const ROOT = path.resolve(import.meta.dir, '..');
 const HOOK = path.join(ROOT, 'hosts', 'claude', 'hooks', 'question-preference-hook');
 const HOOK_TS = `${HOOK}.ts`;
+setDefaultTimeout(process.platform === 'win32' ? 15_000 : 5_000);
 
 function spawnHook(input: string, env: Record<string, string>, cwd = ROOT) {
   return process.platform === 'win32'

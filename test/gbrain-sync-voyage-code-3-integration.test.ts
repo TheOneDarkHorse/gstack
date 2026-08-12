@@ -44,7 +44,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { spawnSync } from "child_process";
 
-const gbrainPath = spawnSync("which", ["gbrain"], { encoding: "utf-8" }).stdout.trim();
+const gbrainPath = Bun.which("gbrain") ?? "";
 const gbrainAvailable = gbrainPath.length > 0;
 const voyageKey = process.env.VOYAGE_API_KEY?.trim() ?? "";
 const voyageKeyPresent = voyageKey.length > 0;
@@ -144,7 +144,7 @@ function runGbrain(s: SandboxEnv, args: string[], opts: { timeout?: number } = {
   // from inside the gstack worktree, it picks up the worktree's
   // `.gbrain-source` pin and tries to sync that source too — which won't
   // exist in the sandbox PGLite, and the resulting "not found" exits 1.
-  return spawnSync("gbrain", args, {
+  return spawnSync(gbrainPath, args, {
     encoding: "utf-8",
     env: gbrainEnv(s),
     cwd: s.root,

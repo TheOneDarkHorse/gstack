@@ -12,22 +12,29 @@
  * (the periodic-tier eval runners) will exercise it.
  */
 
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, beforeAll, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'child_process';
 
-const codexPath = spawnSync('which', ['codex'], { encoding: 'utf-8' }).stdout.trim();
+const codexPath = Bun.which('codex') ?? '';
 const codexAvailable = codexPath.length > 0;
+
+setDefaultTimeout(process.platform === 'win32' ? 30_000 : 10_000);
 
 describe.skipIf(!codexAvailable)(
   'codex exec resume — flag semantics (live CLI smoke; closes #1270 regex-only gap)',
   () => {
-    test('codex exec resume --help mentions sandbox_mode as a -c config key', () => {
-      const result = spawnSync('codex', ['exec', 'resume', '--help'], {
+    let helpText = '';
+
+    beforeAll(() => {
+      const result = spawnSync(codexPath, ['exec', 'resume', '--help'], {
         encoding: 'utf-8',
         stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 10_000,
+        timeout: process.platform === 'win32' ? 20_000 : 10_000,
       });
-      const helpText = (result.stdout || '') + '\n' + (result.stderr || '');
+      helpText = (result.stdout || '') + '\n' + (result.stderr || '');
+    });
+
+    test('codex exec resume --help mentions sandbox_mode as a -c config key', () => {
       // The /codex skill builds resume invocations with `-c 'sandbox_mode="read-only"'`.
       // If codex stops accepting `-c sandbox_mode=...` for the resume subcommand,
       // every resume invocation through gstack starts failing.
@@ -35,12 +42,6 @@ describe.skipIf(!codexAvailable)(
     });
 
     test('codex exec resume --help does NOT advertise -C as a top-level flag', () => {
-      const result = spawnSync('codex', ['exec', 'resume', '--help'], {
-        encoding: 'utf-8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 10_000,
-      });
-      const helpText = (result.stdout || '') + '\n' + (result.stderr || '');
       // The whole point of #1270 was that `codex exec resume` rejects `-C <dir>`.
       // If the help text starts listing `-C` again, the SKILL.md guidance to
       // drop `-C` is wrong and the surrounding `cd "$_REPO_ROOT"` workaround is

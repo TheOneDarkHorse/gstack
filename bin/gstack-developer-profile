@@ -32,8 +32,14 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 GSTACK_HOME="${GSTACK_STATE_ROOT:-${GSTACK_HOME:-$HOME/.gstack}}"
 PROFILE_FILE="$GSTACK_HOME/developer-profile.json"
 LEGACY_FILE="$GSTACK_HOME/builder-profile.jsonl"
-eval "$("$SCRIPT_DIR/gstack-slug" 2>/dev/null || true)"
 SLUG="${SLUG:-unknown}"
+
+resolve_slug() {
+  if [ "$SLUG" = "unknown" ]; then
+    eval "$("$SCRIPT_DIR/gstack-slug" 2>/dev/null || true)"
+    SLUG="${SLUG:-unknown}"
+  fi
+}
 
 CMD="${1:---read}"
 shift || true
@@ -314,6 +320,7 @@ do_gap() {
 # -----------------------------------------------------------------------
 do_derive() {
   ensure_profile
+  resolve_slug
   local EVENTS="$GSTACK_HOME/projects/$SLUG/question-log.jsonl"
   local REGISTRY="$ROOT_DIR/scripts/question-registry.ts"
   local SIGNALS="$ROOT_DIR/scripts/psychographic-signals.ts"
@@ -400,6 +407,7 @@ do_trace() {
     echo "TRACE: missing dimension argument" >&2
     exit 1
   fi
+  resolve_slug
   local EVENTS="$GSTACK_HOME/projects/$SLUG/question-log.jsonl"
   if [ ! -f "$EVENTS" ]; then
     echo "TRACE: no events for this project"
